@@ -22,23 +22,30 @@
 // a pointer-typed union field (e.g. *byte) would cause the GC to trace
 // garbage bits when the union holds a non-pointer case (e.g. an error code).
 //
-// String and list data returned by the host lives in cabi_realloc buffers
-// (Go []byte slices). Each allocation is prefixed with an 8-byte header
-// that stores the buffer's total size (header + data). The host receives a
-// pointer past the header.
+// String and list data returned by the host lives in cabi_realloc buffers.
+// They come from runtime persistentalloc, outside the GC heap, so the GC
+// never traces or frees them. Each allocation is prefixed with an 8-byte
+// header that stores the buffer's total size (header + data). The host
+// receives a pointer past the header.
 //
 // # Buffer Lifecycle
 //
 // When the host returns a string or list, it calls cabi_realloc to allocate
-// space in linear memory. cabi_realloc either reuses a buffer from the free
-// list or allocates a new Go []byte slice (kept alive permanently in
-// allocBufs). The pointer returned to the host points past the 8-byte header.
+// space in linear memory. The host may do this at any point the component
+// model allows, including between callbacks while the runtime is parked in
+// netpoll on g0 without a P, so cabi_realloc must not use the GC allocator.
+// It pops a buffer from a free list, or takes fresh persistentalloc memory.
+// The pointer returned to the host points past the 8-byte header.
 //
 //  1. cabi_realloc allocates [header | data...] and returns &data
 //  2. Host writes string/list data into the data area
 //  3. Go code copies data out (CopyString, generated wrappers, etc.)
 //  4. FreeRealloc(ptr) backs up to the header, reads the size, and pushes
 //     the buffer onto the free list for reuse
+//
+// A buffer is never handed out again until FreeRealloc returns it, so the
+// several reallocs of one lowering always get distinct buffers. Buffers are
+// never returned to the OS: the pool's footprint is its peak use.
 //
 // No scanning or lookup is needed — allocation and freeing are both O(1).
 package wasi
@@ -71,12 +78,6 @@ func (b *ByteBuffer) CopyInto(dst []byte) int {
 // internal/wasi sub-packages no longer need to import "runtime".
 var alwaysFalse bool
 
-// CabiUseStatic is set by runtime netpoll when running on g0 to signal
-// cabiRealloc to use static buffers instead of allocating via make()
-// (which panics on g0). This enables println for debugging.
-// Safe without synchronization: wasm is single-threaded.
-var CabiUseStatic bool
-
 // KeepAlive marks its argument as reachable at the point of the call.
 // This ensures that the object is not freed, and its finalizer is not run,
 // before the point in the program where KeepAlive is called.
@@ -91,14 +92,6 @@ func KeepAlive(x any) {
 		println(x)
 	}
 }
-
-// Static buffers for cabi_realloc when cabiUseStatic is true.
-// These avoid make() which panics on the system stack (g0).
-const numStaticBufs = 4
-const staticBufSize = 1024
-
-var staticBufs [numStaticBufs][staticBufSize]byte
-var staticBufIdx int
 
 // StringToPtr converts a Go string to its canonical ABI representation
 // as (ptr, len) int32 pair for passing to wasmimport functions.
@@ -130,139 +123,70 @@ func CopyString(ptr int32, length int32) string {
 // The header stores the total buffer size as an int32 at offset 0.
 // The 8-byte header maintains alignment for the data area.
 //
-// Freed buffers are placed into size-class buckets (power-of-2 sizes
-// starting at 16 bytes) for O(1) reuse. All allocations within a size
-// class have the same capacity, so any buffer from the right bucket fits.
+// Freed buffers are kept in size-class free lists (power-of-2 sizes
+// starting at 16 bytes) for O(1) reuse. All buffers within a size class
+// have the same capacity, so any buffer from the right list fits. The lists
+// are intrusive: a free buffer's header holds the address of the next one,
+// so neither allocating nor freeing touches the GC heap.
+//
+// Header layout: total size (int32) at offset 0, next free buffer (uint32,
+// only while free) at offset 4.
 
 const reallocHeaderSize = 8
 
-// Size classes: 16, 32, 64, 128, ..., 16<<(numSizeClasses-1).
+// Size classes: 16, 32, 64, ..., 16<<(numSizeClasses-1) (1 GiB).
 // Class i holds buffers of exactly minClassSize<<i bytes.
 const (
 	minClassSize   = 16
-	numSizeClasses = 16 // 16 bytes to 512KB
+	numSizeClasses = 27
+	maxClassSize   = minClassSize << (numSizeClasses - 1)
 )
 
-// sizeClassOf returns the size class for a given buffer size.
+// sizeClassOf returns the smallest size class that holds size bytes.
 func sizeClassOf(size int) int {
-	if size <= minClassSize {
-		return 0
-	}
 	class := 0
-	s := (size - 1) >> 4 // divide by minClassSize
-	for s > 0 {
-		s >>= 1
+	for minClassSize<<class < size {
 		class++
-	}
-	if class >= numSizeClasses {
-		return numSizeClasses - 1
 	}
 	return class
 }
 
+// freeLists holds the header address of the first free buffer in each size
+// class, or 0 when the class has none. Safe without synchronization: wasm
+// is single-threaded and neither cabiRealloc nor FreeRealloc yields.
+var freeLists [numSizeClasses]uintptr
+
+// persistentAlloc is provided by the runtime via //go:linkname. It returns
+// zeroed, 8-byte-aligned memory outside the GC heap that is never freed,
+// and works on g0 without a P.
+//
+//go:linkname persistentAlloc
+func persistentAlloc(size uintptr) unsafe.Pointer
+
 //go:wasmexport cabi_realloc
 func cabiRealloc(oldPtr, oldSize, align, newSize int32) int32 {
-	// On g0 (system stack), make() panics because mallocgc is not
-	// allowed. Use pre-allocated static buffers instead.
-	if CabiUseStatic {
-		return staticRealloc(oldPtr, oldSize, newSize)
+	if newSize < 0 || int(newSize) > maxClassSize-reallocHeaderSize {
+		panic("cabi_realloc: allocation too large")
 	}
+	class := sizeClassOf(reallocHeaderSize + int(newSize))
+	size := minClassSize << class
 
-	totalSize := int(reallocHeaderSize) + int(newSize)
-
-	// Round up to the size class boundary so all buffers in a class
-	// are interchangeable.
-	class := sizeClassOf(totalSize)
-	if rounded := minClassSize << class; rounded > totalSize {
-		totalSize = rounded
-	}
-
-	var buf []byte
-	// Pop from the size-class bucket (O(1), guaranteed to fit).
-	if bucket := freeBuckets[class]; len(bucket) > 0 {
-		n := len(bucket)
-		buf = bucket[n-1][:totalSize]
-		freeBuckets[class][n-1] = nil
-		freeBuckets[class] = bucket[:n-1]
+	hdr := freeLists[class]
+	if hdr != 0 {
+		freeLists[class] = uintptr(*(*uint32)(unsafe.Pointer(hdr + 4)))
 	} else {
-		buf = make([]byte, totalSize)
-		// Permanently keep this allocation alive. The GC cannot trace
-		// int32 pointers held by the host, so we must retain a Go
-		// reference to prevent collection. Buffers are never removed.
-		allocBufs = append(allocBufs, buf)
+		hdr = uintptr(persistentAlloc(uintptr(size)))
 	}
-
-	// Write total size into the header.
-	*(*int32)(unsafe.Pointer(&buf[0])) = int32(totalSize)
-
-	// Pointer to the data area (past the header). We use pointer arithmetic
-	// instead of &buf[reallocHeaderSize] to avoid a bounds-check panic when
-	// newSize is 0 (the host may allocate 0-byte buffers for empty strings).
-	dataPtr := int32(uintptr(unsafe.Pointer(unsafe.SliceData(buf))) + reallocHeaderSize)
+	*(*int32)(unsafe.Pointer(hdr)) = int32(size)
+	data := hdr + reallocHeaderSize
 
 	if oldPtr != 0 && oldSize > 0 {
 		old := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(oldPtr))), oldSize)
-		copy(buf[reallocHeaderSize:], old)
+		copy(unsafe.Slice((*byte)(unsafe.Pointer(data)), newSize), old)
 		FreeRealloc(oldPtr)
 	}
 
-	return dataPtr
-}
-
-// staticRealloc uses pre-allocated static buffers for cabi_realloc
-// when running on g0 (where make() would panic).
-func staticRealloc(oldPtr, oldSize, newSize int32) int32 {
-	totalSize := int(reallocHeaderSize) + int(newSize)
-	if totalSize > staticBufSize {
-		// Can't handle large allocations on g0. This shouldn't happen
-		// for debug println (small writes to stderr).
-		panic("cabi_realloc: static allocation too large")
-	}
-
-	idx := staticBufIdx % numStaticBufs
-	staticBufIdx++
-
-	buf := &staticBufs[idx]
-	// Write total size into the header.
-	*(*int32)(unsafe.Pointer(&buf[0])) = int32(totalSize)
-
-	dataPtr := int32(uintptr(unsafe.Pointer(&buf[reallocHeaderSize])))
-
-	if oldPtr != 0 && oldSize > 0 {
-		src := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(oldPtr))), oldSize)
-		dst := buf[reallocHeaderSize:]
-		copy(dst, src)
-	}
-
-	return dataPtr
-}
-
-// allocBufs permanently holds references to all buffers ever allocated by
-// cabi_realloc, preventing GC from collecting the backing arrays while
-// the host references them as int32 pointers. Buffers are never removed.
-var allocBufs [][]byte
-
-// freeBuckets holds reusable buffers grouped by size class. Each bucket
-// is a stack of buffers with the same capacity. FreeRealloc pushes here;
-// cabi_realloc pops.
-var freeBuckets [numSizeClasses][][]byte
-
-// Pre-allocate buffers so cabiRealloc never needs to call make() at
-// runtime. This avoids GC allocation pressure and future nosplit issues.
-const (
-	numPreallocClasses = 6 // classes 0..5: 16, 32, 64, 128, 256, 512 bytes
-	bufsPerClass       = 4
-)
-
-func init() {
-	for class := 0; class < numPreallocClasses; class++ {
-		size := minClassSize << class
-		for i := 0; i < bufsPerClass; i++ {
-			buf := make([]byte, size)
-			allocBufs = append(allocBufs, buf)
-			freeBuckets[class] = append(freeBuckets[class], buf)
-		}
-	}
+	return int32(data)
 }
 
 // AllocResult allocates a result buffer from the realloc pool for use
@@ -279,10 +203,9 @@ func FreeResult(ptr unsafe.Pointer) {
 	FreeRealloc(int32(uintptr(ptr)))
 }
 
-// FreeRealloc returns a cabi_realloc buffer to the appropriate size-class
-// bucket for reuse. It reads the buffer's total size from the 8-byte
-// header that precedes the data pointer. The buffer remains alive via
-// allocBufs.
+// FreeRealloc returns a cabi_realloc buffer to its size class's free list
+// for reuse. It reads the buffer's total size from the 8-byte header that
+// precedes the data pointer.
 //
 // Called automatically by [CopyString] and by generated list wrappers
 // after data has been copied into Go-owned memory.
@@ -290,11 +213,10 @@ func FreeRealloc(ptr int32) {
 	if ptr == 0 {
 		return
 	}
-	headerPtr := uintptr(ptr) - reallocHeaderSize
-	totalSize := int(*(*int32)(unsafe.Pointer(headerPtr)))
-	buf := unsafe.Slice((*byte)(unsafe.Pointer(headerPtr)), totalSize)
-	class := sizeClassOf(totalSize)
-	freeBuckets[class] = append(freeBuckets[class], buf)
+	hdr := uintptr(ptr) - reallocHeaderSize
+	class := sizeClassOf(int(*(*int32)(unsafe.Pointer(hdr))))
+	*(*uint32)(unsafe.Pointer(hdr + 4)) = uint32(freeLists[class])
+	freeLists[class] = hdr
 }
 
 // --- Async ABI constants ---
