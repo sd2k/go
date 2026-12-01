@@ -45,7 +45,9 @@
 //
 // A buffer is never handed out again until FreeRealloc returns it, so the
 // several reallocs of one lowering always get distinct buffers. Buffers are
-// never returned to the OS: the pool's footprint is its peak use.
+// never returned to the OS: the pool's footprint is its peak use, rounded
+// up to powers of two, so one 40 MiB list result reserves 64 MiB for good.
+// Returning large classes to the OS is a possible later improvement.
 //
 // No scanning or lookup is needed — allocation and freeing are both O(1).
 package wasi
@@ -153,7 +155,13 @@ func sizeClassOf(size int) int {
 
 // freeLists holds the header address of the first free buffer in each size
 // class, or 0 when the class has none. Safe without synchronization: wasm
-// is single-threaded and neither cabiRealloc nor FreeRealloc yields.
+// is single-threaded, and the host can only call cabi_realloc while Go is
+// inside a host call or parked in netpoll.
+//
+// cabiRealloc and FreeRealloc must never call anything that can yield to
+// the host or park the goroutine: no GC allocation (a GC assist can park),
+// no host imports. Otherwise a cabi_realloc arriving mid-update could see
+// a half-updated list and hand out a buffer twice.
 var freeLists [numSizeClasses]uintptr
 
 // persistentAlloc is provided by the runtime via //go:linkname. It returns
