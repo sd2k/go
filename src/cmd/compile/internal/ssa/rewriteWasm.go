@@ -394,8 +394,7 @@ func rewriteValueWasm(v *Value) bool {
 		v.Op = OpWasmI64Eq
 		return true
 	case OpEqPtr:
-		v.Op = OpWasmI64Eq
-		return true
+		return rewriteValueWasm_OpEqPtr(v)
 	case OpEqualFloat32x4:
 		v.Op = OpWasmF32x4Eq
 		return true
@@ -926,8 +925,7 @@ func rewriteValueWasm(v *Value) bool {
 		v.Op = OpWasmI64Ne
 		return true
 	case OpNeqPtr:
-		v.Op = OpWasmI64Ne
-		return true
+		return rewriteValueWasm_OpNeqPtr(v)
 	case OpNilCheck:
 		v.Op = OpWasmLoweredNilCheck
 		return true
@@ -2016,6 +2014,34 @@ func rewriteValueWasm_OpEq8(v *Value) bool {
 		v1 := b.NewValue0(v.Pos, OpZeroExt8to64, typ.UInt64)
 		v1.AddArg(y)
 		v.AddArg2(v0, v1)
+		return true
+	}
+}
+func rewriteValueWasm_OpEqPtr(v *Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	b := v.Block
+	config := b.Func.Config
+	// match: (EqPtr x y)
+	// cond: config.PtrSize == 4
+	// result: (I32Eq x y)
+	for {
+		x := v_0
+		y := v_1
+		if !(config.PtrSize == 4) {
+			break
+		}
+		v.reset(OpWasmI32Eq)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (EqPtr x y)
+	// result: (I64Eq x y)
+	for {
+		x := v_0
+		y := v_1
+		v.reset(OpWasmI64Eq)
+		v.AddArg2(x, y)
 		return true
 	}
 }
@@ -3352,6 +3378,34 @@ func rewriteValueWasm_OpNeq8(v *Value) bool {
 		v1 := b.NewValue0(v.Pos, OpZeroExt8to64, typ.UInt64)
 		v1.AddArg(y)
 		v.AddArg2(v0, v1)
+		return true
+	}
+}
+func rewriteValueWasm_OpNeqPtr(v *Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	b := v.Block
+	config := b.Func.Config
+	// match: (NeqPtr x y)
+	// cond: config.PtrSize == 4
+	// result: (I32Ne x y)
+	for {
+		x := v_0
+		y := v_1
+		if !(config.PtrSize == 4) {
+			break
+		}
+		v.reset(OpWasmI32Ne)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (NeqPtr x y)
+	// result: (I64Ne x y)
+	for {
+		x := v_0
+		y := v_1
+		v.reset(OpWasmI64Ne)
+		v.AddArg2(x, y)
 		return true
 	}
 }
@@ -5804,7 +5858,28 @@ func rewriteValueWasm_OpSignExt8to64(v *Value) bool {
 func rewriteValueWasm_OpSlicemask(v *Value) bool {
 	v_0 := v.Args[0]
 	b := v.Block
+	config := b.Func.Config
 	typ := &b.Func.Config.Types
+	// match: (Slicemask x)
+	// cond: config.PtrSize == 4
+	// result: (I64ShrS (I64Sub (I64Const [0]) (SignExt32to64 x)) (I64Const [63]))
+	for {
+		x := v_0
+		if !(config.PtrSize == 4) {
+			break
+		}
+		v.reset(OpWasmI64ShrS)
+		v0 := b.NewValue0(v.Pos, OpWasmI64Sub, typ.Int64)
+		v1 := b.NewValue0(v.Pos, OpWasmI64Const, typ.Int64)
+		v1.AuxInt = int64ToAuxInt(0)
+		v2 := b.NewValue0(v.Pos, OpSignExt32to64, typ.Int64)
+		v2.AddArg(x)
+		v0.AddArg2(v1, v2)
+		v3 := b.NewValue0(v.Pos, OpWasmI64Const, typ.Int64)
+		v3.AuxInt = int64ToAuxInt(63)
+		v.AddArg2(v0, v3)
+		return true
+	}
 	// match: (Slicemask x)
 	// result: (I64ShrS (I64Sub (I64Const [0]) x) (I64Const [63]))
 	for {
