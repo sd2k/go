@@ -273,6 +273,10 @@ func CloseOnExec(fdNum int) {
 }
 
 func Read(fdNum int, b []byte) (int, error) {
+	if fdNum == 0 {
+		n, err := posix.StdinRead(b)
+		return n, fsErrToSyscall(err)
+	}
 	f := posix.Lookup(fdNum)
 	if f == nil {
 		return 0, EBADF

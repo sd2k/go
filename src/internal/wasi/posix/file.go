@@ -446,6 +446,49 @@ func SetTimesAt(desc filesystem.Descriptor, pathFlags int32, path string, atime,
 
 // --- Stdio ---
 
+// stdin is the program's one wasi:cli/stdin stream. It is opened on the
+// first read and kept, because data the host has already read for a stream
+// is lost when the stream is dropped. Reads through os.Stdin are serialized
+// by its poll.FD, so at most one read is pending on the stream.
+var stdin struct {
+	reader wasi.StreamReader[cli.StdinReadViaStreamStreamOps0, byte]
+	future wasi.FutureReader[cli.StdinReadViaStreamFutureOps1, cli.ResultVoidErrorCode]
+	open   bool
+	done   bool  // the stream has ended
+	err    error // why it ended, nil at EOF
+}
+
+// StdinRead reads from stdin (fd=0) using wasi:cli/stdin read-via-stream.
+// It returns 0, nil at end of input.
+func StdinRead(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	if !stdin.open {
+		stdin.reader, stdin.future = cli.StdinReadViaStream()
+		stdin.open = true
+	}
+	for !stdin.done {
+		result := stdin.reader.Read(b)
+		if result == wasi.Blocked {
+			result = wasi.WaitForWaitable(stdin.reader.Handle)
+		}
+		copyResult, n := wasi.UnpackCopy(result)
+		if copyResult == wasi.CopyDropped {
+			stdin.reader.Drop()
+			if stdin.future.Wait().IsErr() {
+				stdin.err = fsErr(filesystem.ErrorCodeIO)
+			}
+			stdin.future.Drop()
+			stdin.done = true
+		}
+		if n > 0 {
+			return n, nil
+		}
+	}
+	return 0, stdin.err
+}
+
 // StdioWrite writes data to stdout (fd=1) or stderr (fd=2) using the
 // wasi:cli/stdout or wasi:cli/stderr write-via-stream function.
 func StdioWrite(fd int, b []byte) (int, error) {
