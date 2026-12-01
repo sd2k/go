@@ -40,6 +40,7 @@ echo "$WITJSON" | $WITGEN -pkg random -tags wasip3 -outdir src/internal/wasi/gen
 echo "$WITJSON" | $WITGEN -pkg cli -tags wasip3 -outdir src/internal/wasi/generated/cli \
   -gen 'wasi:cli@0.3.0/types:types.go' \
   -gen 'wasi:cli@0.3.0/environment:environment.go' \
+  -gen 'wasi:cli@0.3.0/stdin:stdin.go:Stdin' \
   -gen 'wasi:cli@0.3.0/stdout:stdout.go:Stdout' \
   -gen 'wasi:cli@0.3.0/stderr:stderr.go:Stderr'
 
