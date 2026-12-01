@@ -126,6 +126,9 @@
 (ZeroExt16to(64|32)   x) => (I64And x (I64Const [0xffff]))
 (ZeroExt8to(64|32|16) x) => (I64And x (I64Const [0xff]))
 
+// On wasm32 the argument is a 32-bit int whose upper bits are undefined,
+// so sign-extend it before testing the sign of its negation in 64 bits.
+(Slicemask x) && config.PtrSize == 4 => (I64ShrS (I64Sub (I64Const [0]) (SignExt32to64 x)) (I64Const [63]))
 (Slicemask x) => (I64ShrS (I64Sub (I64Const [0]) x) (I64Const [63]))
 
 // Lowering truncation
@@ -242,7 +245,8 @@
 (Eq16  x y) => (I64Eq (ZeroExt16to64 x) (ZeroExt16to64 y))
 (Eq8   x y) => (I64Eq (ZeroExt8to64  x) (ZeroExt8to64  y))
 (EqB   ...) => (I64Eq ...)
-(EqPtr ...) => (I64Eq ...)
+(EqPtr x y) && config.PtrSize == 4 => (I32Eq x y)
+(EqPtr x y) => (I64Eq x y)
 (Eq(64|32)F ...) => (F(64|32)Eq ...)
 
 (Neq64  ...) => (I64Ne ...)
@@ -250,7 +254,8 @@
 (Neq16  x y) => (I64Ne (ZeroExt16to64 x) (ZeroExt16to64 y))
 (Neq8   x y) => (I64Ne (ZeroExt8to64  x) (ZeroExt8to64  y))
 (NeqB   ...) => (I64Ne ...)
-(NeqPtr ...) => (I64Ne ...)
+(NeqPtr x y) && config.PtrSize == 4 => (I32Ne x y)
+(NeqPtr x y) => (I64Ne x y)
 (Neq(64|32)F ...) => (F(64|32)Ne ...)
 
 // Lowering loads
