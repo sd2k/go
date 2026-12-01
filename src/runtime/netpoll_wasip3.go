@@ -346,6 +346,16 @@ func waitForSubtask(subtask int32) {
 	// subtask_drop already called by netpoll event processing
 }
 
+// wasi_persistentAlloc backs internal/wasi's cabi_realloc buffers. The host
+// can call cabi_realloc while netpoll is parked on g0 without a P, where
+// mallocgc has no mcache, so the buffers come from persistentalloc instead.
+//
+//go:linkname wasi_persistentAlloc internal/wasi.persistentAlloc
+//go:nosplit
+func wasi_persistentAlloc(size uintptr) unsafe.Pointer {
+	return persistentalloc(size, 8, &memstats.other_sys)
+}
+
 // waitForWaitable parks the calling goroutine until the given waitable
 // (stream end, future end) fires. Unlike waitForSubtask, this does NOT
 // drop the handle — the caller manages the lifecycle.
