@@ -10,20 +10,6 @@ import (
 
 type Mark = uint64
 
-//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-for
-//go:noescape
-func MonotonicWaitFor(howLong int64, retptr unsafe.Pointer) int32
-
-//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-for
-func MonotonicWaitForAsync(howLong int64, retptr unsafe.Pointer) int32
-
-//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-until
-//go:noescape
-func MonotonicWaitUntil(when int64, retptr unsafe.Pointer) int32
-
-//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-until
-func MonotonicWaitUntilAsync(when int64, retptr unsafe.Pointer) int32
-
 //go:wasmimport wasi:clocks/monotonic-clock@0.3.0 get-resolution
 //go:noescape
 func MonotonicGetResolution() int64
@@ -31,3 +17,15 @@ func MonotonicGetResolution() int64
 //go:wasmimport wasi:clocks/monotonic-clock@0.3.0 now
 //go:noescape
 func MonotonicNow() int64
+
+//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-for
+func MonotonicWaitFor(howLong int64, retptr unsafe.Pointer) int32
+
+//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-for
+func MonotonicWaitForAsync(howLong int64, retptr unsafe.Pointer) int32
+
+//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-until
+func MonotonicWaitUntil(when int64, retptr unsafe.Pointer) int32
+
+//go:wasmimport wasi:clocks/monotonic-clock@0.3.0 [async-lower]wait-until
+func MonotonicWaitUntilAsync(when int64, retptr unsafe.Pointer) int32
