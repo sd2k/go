@@ -1280,6 +1280,14 @@ func isShrinkStackSafe(gp *g) bool {
 	if readgstatus(gp)&^_Gscan == _Gwaiting && gp.waitreason.isWaitingForSuspendG() {
 		return false
 	}
+	// On wasip3 a G parked for an async import, stream or future has
+	// handed the host pointers into its stack (noescape result and read
+	// buffers), which the host writes when the operation completes. Moving
+	// the stack would leave those writes landing in freed stack memory.
+	// The stack is shrunk at its next synchronous safe point instead.
+	if goos.IsWasip3 == 1 && readgstatus(gp)&^_Gscan == _Gwaiting && gp.waitreason == waitReasonIOWait {
+		return false
+	}
 	return true
 }
 
