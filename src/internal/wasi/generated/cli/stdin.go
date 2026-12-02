@@ -29,11 +29,9 @@ func StdinReadViaStream() (wasi.StreamReader[StdinReadViaStreamStreamOps0, byte]
 func StdinReadViaStreamStreamNew0() int64
 
 //go:wasmimport wasi:cli/stdin@0.3.0 [async-lower][stream-read-0]read-via-stream
-//go:noescape
 func StdinReadViaStreamStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:cli/stdin@0.3.0 [async-lower][stream-write-0]read-via-stream
-//go:noescape
 func StdinReadViaStreamStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:cli/stdin@0.3.0 [async-lower][stream-cancel-read-0]read-via-stream
@@ -52,7 +50,6 @@ func StdinReadViaStreamStreamDropWritable0(writable int32)
 func StdinReadViaStreamFutureNew1() int64
 
 //go:wasmimport wasi:cli/stdin@0.3.0 [async-lower][future-read-1]read-via-stream
-//go:noescape
 func StdinReadViaStreamFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:cli/stdin@0.3.0 [future-drop-readable-1]read-via-stream

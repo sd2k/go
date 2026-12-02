@@ -110,3 +110,70 @@ func growStack(n int) byte {
 	}
 	return growStack(n-1) + pad[n%len(pad)]
 }
+
+// TestReadDirStackGrowth lists a directory from the bottom of recursions
+// of many depths, in small steps, so that for some depth the stack has to
+// grow between handing the host a buffer and parking. On wasip3 the host
+// writes into that buffer when the read completes, so it must not be on
+// the goroutine stack.
+func TestReadDirStackGrowth(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for i := range 20 {
+		if err := WriteFile(filepath.Join(dir, fmt.Sprint("f", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := listNames(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range 1200 {
+		done := make(chan struct{})
+		// A new goroutine per depth starts from the initial stack.
+		go func() {
+			defer close(done)
+			atDepth(n/8, n%8, func() {
+				got, err := listNames(dir)
+				if err != nil || !slices.Equal(got, want) {
+					t.Errorf("depth %d: got %q, %v; want %q", n, got, err, want)
+				}
+			})
+		}()
+		<-done
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// listNames lists dir's names in order.
+func listNames(dir string) ([]string, error) {
+	es, err := ReadDir(dir)
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names, err
+}
+
+// atDepth calls f under big 64-byte frames and then small minimal ones.
+//
+//go:noinline
+func atDepth(big, small int, f func()) byte {
+	if big == 0 {
+		return atSmall(small, f)
+	}
+	var pad [64]byte
+	pad[big%len(pad)] = byte(big)
+	return atDepth(big-1, small, f) + pad[big%len(pad)]
+}
+
+//go:noinline
+func atSmall(n int, f func()) byte {
+	if n == 0 {
+		f()
+		return 0
+	}
+	return atSmall(n-1, f) + 1
+}

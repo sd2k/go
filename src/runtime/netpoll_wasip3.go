@@ -331,9 +331,9 @@ func removeAsyncWaiter(handle int32) (*g, bool) {
 // waitForSubtask parks the calling goroutine until the given subtask completes.
 // Called after an [async-lower] wasi import returns a pending subtask.
 //
-// nosplit so the call chain from blocking async wrappers (which use
-// noescape retptrs on the goroutine stack) through AsyncWait to here
-// doesn't trigger stack growth that would relocate the retptr.
+// The bindings keep every buffer the host may write after a park off the
+// goroutine stack, since the stack can move while parked. nosplit is a
+// leftover second line of defence from when they didn't.
 //
 //go:nosplit
 //go:linkname waitForSubtask internal/wasi.waitForSubtask

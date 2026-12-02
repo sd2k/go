@@ -40,14 +40,15 @@ func (g *Generator) generateStreamFutureBuiltins(w *strings.Builder, fn Function
 			fmt.Fprintf(w, "//go:wasmimport %s [stream-new-%d]%s\n", modulePath, idx, rf.Name)
 			fmt.Fprintf(w, "func %sStreamNew%d() int64\n\n", goFuncName, idx)
 
-			// stream-read-N
+			// stream-read-N. Read, write and future-read imports are not
+			// noescape: the host writes or reads the buffer when the copy
+			// completes, possibly after the caller has parked, so it must
+			// not be on a goroutine stack that the runtime may move.
 			fmt.Fprintf(w, "//go:wasmimport %s [async-lower][stream-read-%d]%s\n", modulePath, idx, rf.Name)
-			fmt.Fprintf(w, "//go:noescape\n")
 			fmt.Fprintf(w, "func %sStreamRead%d(readable int32, ptr unsafe.Pointer, len int32) int32\n\n", goFuncName, idx)
 
 			// stream-write-N
 			fmt.Fprintf(w, "//go:wasmimport %s [async-lower][stream-write-%d]%s\n", modulePath, idx, rf.Name)
-			fmt.Fprintf(w, "//go:noescape\n")
 			fmt.Fprintf(w, "func %sStreamWrite%d(writable int32, ptr unsafe.Pointer, len int32) int32\n\n", goFuncName, idx)
 
 			// stream-cancel-read-N (async-lower)
@@ -72,7 +73,6 @@ func (g *Generator) generateStreamFutureBuiltins(w *strings.Builder, fn Function
 
 			// future-read-N
 			fmt.Fprintf(w, "//go:wasmimport %s [async-lower][future-read-%d]%s\n", modulePath, idx, rf.Name)
-			fmt.Fprintf(w, "//go:noescape\n")
 			fmt.Fprintf(w, "func %sFutureRead%d(readable int32, ptr unsafe.Pointer) int32\n\n", goFuncName, idx)
 
 			// future-drop-readable-N

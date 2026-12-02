@@ -556,7 +556,6 @@ func descriptorDrop(handle int32)
 func (d Descriptor) Drop() { descriptorDrop(int32(d)) }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.advise
-//go:noescape
 func descriptorAdvise(self_ int32, offset int64, length int64, advice int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.advise
@@ -575,8 +574,16 @@ func (d Descriptor) AdviseAsync(offset int64, length int64, advice int32) (int32
 	return status, (*ResultVoidErrorCode)(retptr)
 }
 
-//go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.create-directory-at
+//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.append-via-stream
 //go:noescape
+func descriptorAppendViaStream(self_ int32, data int32) int32
+
+func (d Descriptor) AppendViaStream(data wasi.StreamReader[DescriptorAppendViaStreamStreamOps0, byte]) wasi.FutureReader[DescriptorAppendViaStreamFutureOps1, ResultVoidErrorCode] {
+	handle := descriptorAppendViaStream(int32(d), data.Handle)
+	return wasi.FutureReader[DescriptorAppendViaStreamFutureOps1, ResultVoidErrorCode]{Handle: handle}
+}
+
+//go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.create-directory-at
 func descriptorCreateDirectoryAt(self_ int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.create-directory-at
@@ -600,7 +607,6 @@ func (d Descriptor) CreateDirectoryAtAsync(path string) (int32, *ResultVoidError
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.get-flags
-//go:noescape
 func descriptorGetFlags(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.get-flags
@@ -620,7 +626,6 @@ func (d Descriptor) GetFlagsAsync() (int32, *ResultDescriptorFlagsErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.get-type
-//go:noescape
 func descriptorGetType(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.get-type
@@ -640,14 +645,12 @@ func (d Descriptor) GetTypeAsync() (int32, *ResultDescriptorTypeErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.is-same-object
-//go:noescape
 func descriptorIsSameObject(self_ int32, other int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.is-same-object
 func descriptorIsSameObjectAsync(self_ int32, other int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.link-at
-//go:noescape
 func descriptorLinkAt(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.link-at
@@ -697,7 +700,6 @@ func (d Descriptor) LinkAtAsync(oldPathFlags int32, oldPath string, newDescripto
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.metadata-hash
-//go:noescape
 func descriptorMetadataHash(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.metadata-hash
@@ -717,7 +719,6 @@ func (d Descriptor) MetadataHashAsync() (int32, *ResultMetadataHashValueErrorCod
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.metadata-hash-at
-//go:noescape
 func descriptorMetadataHashAt(self_ int32, pathFlags int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.metadata-hash-at
@@ -741,7 +742,6 @@ func (d Descriptor) MetadataHashAtAsync(pathFlags int32, path string) (int32, *R
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.open-at
-//go:noescape
 func descriptorOpenAt(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.open-at
@@ -784,8 +784,35 @@ func (d Descriptor) OpenAtAsync(pathFlags int32, path string, openFlags int32, f
 	return status, (*ResultDescriptorErrorCode)(retptr)
 }
 
-//go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.readlink-at
+//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.read-directory
 //go:noescape
+func descriptorReadDirectory(self_ int32, retptr unsafe.Pointer)
+
+func (d Descriptor) ReadDirectory() (wasi.StreamReader[DescriptorReadDirectoryStreamOps0, DirectoryEntry], wasi.FutureReader[DescriptorReadDirectoryFutureOps1, ResultVoidErrorCode]) {
+	var buf struct {
+		_ [0]int64
+		b [8]byte
+	}
+	descriptorReadDirectory(int32(d), unsafe.Pointer(&buf))
+	return wasi.StreamReader[DescriptorReadDirectoryStreamOps0, DirectoryEntry]{Handle: *(*int32)(unsafe.Pointer(&buf.b[0]))},
+		wasi.FutureReader[DescriptorReadDirectoryFutureOps1, ResultVoidErrorCode]{Handle: *(*int32)(unsafe.Pointer(&buf.b[4]))}
+}
+
+//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.read-via-stream
+//go:noescape
+func descriptorReadViaStream(self_ int32, offset int64, retptr unsafe.Pointer)
+
+func (d Descriptor) ReadViaStream(offset int64) (wasi.StreamReader[DescriptorReadViaStreamStreamOps0, byte], wasi.FutureReader[DescriptorReadViaStreamFutureOps1, ResultVoidErrorCode]) {
+	var buf struct {
+		_ [0]int64
+		b [8]byte
+	}
+	descriptorReadViaStream(int32(d), offset, unsafe.Pointer(&buf))
+	return wasi.StreamReader[DescriptorReadViaStreamStreamOps0, byte]{Handle: *(*int32)(unsafe.Pointer(&buf.b[0]))},
+		wasi.FutureReader[DescriptorReadViaStreamFutureOps1, ResultVoidErrorCode]{Handle: *(*int32)(unsafe.Pointer(&buf.b[4]))}
+}
+
+//go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.readlink-at
 func descriptorReadlinkAt(self_ int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.readlink-at
@@ -809,7 +836,6 @@ func (d Descriptor) ReadlinkAtAsync(path string) (int32, *ResultStringErrorCode)
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.remove-directory-at
-//go:noescape
 func descriptorRemoveDirectoryAt(self_ int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.remove-directory-at
@@ -833,7 +859,6 @@ func (d Descriptor) RemoveDirectoryAtAsync(path string) (int32, *ResultVoidError
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.rename-at
-//go:noescape
 func descriptorRenameAt(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.rename-at
@@ -881,7 +906,6 @@ func (d Descriptor) RenameAtAsync(oldPath string, newDescriptor int32, newPath s
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-size
-//go:noescape
 func descriptorSetSize(self_ int32, size int64, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-size
@@ -901,7 +925,6 @@ func (d Descriptor) SetSizeAsync(size int64) (int32, *ResultVoidErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-times
-//go:noescape
 func descriptorSetTimes(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-times
@@ -935,7 +958,6 @@ func (d Descriptor) SetTimesAsync(dataAccessTimestamp NewTimestamp, dataModifica
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-times-at
-//go:noescape
 func descriptorSetTimesAt(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.set-times-at
@@ -979,7 +1001,6 @@ func (d Descriptor) SetTimesAtAsync(pathFlags int32, path string, dataAccessTime
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.stat
-//go:noescape
 func descriptorStat(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.stat
@@ -999,7 +1020,6 @@ func (d Descriptor) StatAsync() (int32, *ResultDescriptorStatErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.stat-at
-//go:noescape
 func descriptorStatAt(self_ int32, pathFlags int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.stat-at
@@ -1023,7 +1043,6 @@ func (d Descriptor) StatAtAsync(pathFlags int32, path string) (int32, *ResultDes
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.symlink-at
-//go:noescape
 func descriptorSymlinkAt(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.symlink-at
@@ -1069,7 +1088,6 @@ func (d Descriptor) SymlinkAtAsync(oldPath string, newPath string) (int32, *Resu
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.sync
-//go:noescape
 func descriptorSync(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.sync
@@ -1089,7 +1107,6 @@ func (d Descriptor) SyncAsync() (int32, *ResultVoidErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.sync-data
-//go:noescape
 func descriptorSyncData(self_ int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.sync-data
@@ -1109,7 +1126,6 @@ func (d Descriptor) SyncDataAsync() (int32, *ResultVoidErrorCode) {
 }
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.unlink-file-at
-//go:noescape
 func descriptorUnlinkFileAt(self_ int32, path0 int32, path1 int32, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][method]descriptor.unlink-file-at
@@ -1132,43 +1148,6 @@ func (d Descriptor) UnlinkFileAtAsync(path string) (int32, *ResultVoidErrorCode)
 	return status, (*ResultVoidErrorCode)(retptr)
 }
 
-//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.append-via-stream
-//go:noescape
-func descriptorAppendViaStream(self_ int32, data int32) int32
-
-func (d Descriptor) AppendViaStream(data wasi.StreamReader[DescriptorAppendViaStreamStreamOps0, byte]) wasi.FutureReader[DescriptorAppendViaStreamFutureOps1, ResultVoidErrorCode] {
-	handle := descriptorAppendViaStream(int32(d), data.Handle)
-	return wasi.FutureReader[DescriptorAppendViaStreamFutureOps1, ResultVoidErrorCode]{Handle: handle}
-}
-
-//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.read-directory
-//go:noescape
-func descriptorReadDirectory(self_ int32, retptr unsafe.Pointer)
-
-func (d Descriptor) ReadDirectory() (wasi.StreamReader[DescriptorReadDirectoryStreamOps0, DirectoryEntry], wasi.FutureReader[DescriptorReadDirectoryFutureOps1, ResultVoidErrorCode]) {
-	var buf struct {
-		_ [0]int64
-		b [8]byte
-	}
-	descriptorReadDirectory(int32(d), unsafe.Pointer(&buf))
-	return wasi.StreamReader[DescriptorReadDirectoryStreamOps0, DirectoryEntry]{Handle: *(*int32)(unsafe.Pointer(&buf.b[0]))},
-		wasi.FutureReader[DescriptorReadDirectoryFutureOps1, ResultVoidErrorCode]{Handle: *(*int32)(unsafe.Pointer(&buf.b[4]))}
-}
-
-//go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.read-via-stream
-//go:noescape
-func descriptorReadViaStream(self_ int32, offset int64, retptr unsafe.Pointer)
-
-func (d Descriptor) ReadViaStream(offset int64) (wasi.StreamReader[DescriptorReadViaStreamStreamOps0, byte], wasi.FutureReader[DescriptorReadViaStreamFutureOps1, ResultVoidErrorCode]) {
-	var buf struct {
-		_ [0]int64
-		b [8]byte
-	}
-	descriptorReadViaStream(int32(d), offset, unsafe.Pointer(&buf))
-	return wasi.StreamReader[DescriptorReadViaStreamStreamOps0, byte]{Handle: *(*int32)(unsafe.Pointer(&buf.b[0]))},
-		wasi.FutureReader[DescriptorReadViaStreamFutureOps1, ResultVoidErrorCode]{Handle: *(*int32)(unsafe.Pointer(&buf.b[4]))}
-}
-
 //go:wasmimport wasi:filesystem/types@0.3.0 [method]descriptor.write-via-stream
 //go:noescape
 func descriptorWriteViaStream(self_ int32, data int32, offset int64) int32
@@ -1184,11 +1163,9 @@ func (d Descriptor) WriteViaStream(data wasi.StreamReader[DescriptorWriteViaStre
 func DescriptorAppendViaStreamStreamNew0() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-read-0][method]descriptor.append-via-stream
-//go:noescape
 func DescriptorAppendViaStreamStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-write-0][method]descriptor.append-via-stream
-//go:noescape
 func DescriptorAppendViaStreamStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-cancel-read-0][method]descriptor.append-via-stream
@@ -1207,7 +1184,6 @@ func DescriptorAppendViaStreamStreamDropWritable0(writable int32)
 func DescriptorAppendViaStreamFutureNew1() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][future-read-1][method]descriptor.append-via-stream
-//go:noescape
 func DescriptorAppendViaStreamFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [future-drop-readable-1][method]descriptor.append-via-stream
@@ -1222,11 +1198,9 @@ func DescriptorAppendViaStreamFutureDropWritable1(writable int32)
 func DescriptorReadDirectoryStreamNew0() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-read-0][method]descriptor.read-directory
-//go:noescape
 func DescriptorReadDirectoryStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-write-0][method]descriptor.read-directory
-//go:noescape
 func DescriptorReadDirectoryStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-cancel-read-0][method]descriptor.read-directory
@@ -1245,7 +1219,6 @@ func DescriptorReadDirectoryStreamDropWritable0(writable int32)
 func DescriptorReadDirectoryFutureNew1() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][future-read-1][method]descriptor.read-directory
-//go:noescape
 func DescriptorReadDirectoryFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [future-drop-readable-1][method]descriptor.read-directory
@@ -1260,11 +1233,9 @@ func DescriptorReadDirectoryFutureDropWritable1(writable int32)
 func DescriptorReadViaStreamStreamNew0() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-read-0][method]descriptor.read-via-stream
-//go:noescape
 func DescriptorReadViaStreamStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-write-0][method]descriptor.read-via-stream
-//go:noescape
 func DescriptorReadViaStreamStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-cancel-read-0][method]descriptor.read-via-stream
@@ -1283,7 +1254,6 @@ func DescriptorReadViaStreamStreamDropWritable0(writable int32)
 func DescriptorReadViaStreamFutureNew1() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][future-read-1][method]descriptor.read-via-stream
-//go:noescape
 func DescriptorReadViaStreamFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [future-drop-readable-1][method]descriptor.read-via-stream
@@ -1298,11 +1268,9 @@ func DescriptorReadViaStreamFutureDropWritable1(writable int32)
 func DescriptorWriteViaStreamStreamNew0() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-read-0][method]descriptor.write-via-stream
-//go:noescape
 func DescriptorWriteViaStreamStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-write-0][method]descriptor.write-via-stream
-//go:noescape
 func DescriptorWriteViaStreamStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][stream-cancel-read-0][method]descriptor.write-via-stream
@@ -1321,7 +1289,6 @@ func DescriptorWriteViaStreamStreamDropWritable0(writable int32)
 func DescriptorWriteViaStreamFutureNew1() int64
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [async-lower][future-read-1][method]descriptor.write-via-stream
-//go:noescape
 func DescriptorWriteViaStreamFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:filesystem/types@0.3.0 [future-drop-readable-1][method]descriptor.write-via-stream

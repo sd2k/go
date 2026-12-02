@@ -425,12 +425,20 @@ func (g *Generator) generateFuncDecl(w *strings.Builder, rf ResolvedFunc, module
 		}
 	}
 
-	// Emit raw wasmimport function (always noescape for the blocking variant).
+	// Emit raw wasmimport function. A synchronous import is noescape: the
+	// host is done with params and retptr when it returns. An async import
+	// is not: the host may read params and write the result after the
+	// caller has parked, so they must not be on a goroutine stack that the
+	// runtime may move. Escape analysis then puts them on the heap.
 	wasmImport := fmt.Sprintf("//go:wasmimport %s %s%s", modulePath, asyncPrefix, wasmName)
 	paramStr := strings.Join(goParams, ", ")
-	fmt.Fprintf(w, "%s\n//go:noescape\nfunc %s(%s)%s\n\n", wasmImport, rawFuncName, paramStr, returnType)
+	noescape := "//go:noescape\n"
 	if rf.IsAsync {
-		// Async variant (no noescape): retptr may escape to heap.
+		noescape = ""
+	}
+	fmt.Fprintf(w, "%s\n%sfunc %s(%s)%s\n\n", wasmImport, noescape, rawFuncName, paramStr, returnType)
+	if rf.IsAsync {
+		// Async variant: retptr comes from wasi.AllocResult.
 		fmt.Fprintf(w, "%s\nfunc %sAsync(%s)%s\n\n", wasmImport, rawFuncName, paramStr, returnType)
 	}
 
@@ -464,7 +472,7 @@ func (g *Generator) generateFuncDecl(w *strings.Builder, rf ResolvedFunc, module
 			// Generate BOTH blocking and async wrappers.
 			asyncRawFuncName := rawFuncName + "Async"
 			// 1. Blocking wrapper: allocates result internally,
-			//    uses noescape import + AsyncWait, returns result.
+			//    uses the escaping import + AsyncWait, returns result.
 			g.generateFuncWrapper(w, rf, goFuncName, rawFuncName, typedWrapperParams, useParamsPtr, useRetptr, true, sfInfo)
 			// 2. Async wrapper: takes *Result, uses non-noescape import,
 			//    returns int32 status. Method name has "Async" suffix.
