@@ -1281,10 +1281,11 @@ func isShrinkStackSafe(gp *g) bool {
 		return false
 	}
 	// On wasip3 a G parked for an async import, stream or future has
-	// handed the host pointers into its stack (noescape result and read
-	// buffers), which the host writes when the operation completes. Moving
-	// the stack would leave those writes landing in freed stack memory.
-	// The stack is shrunk at its next synchronous safe point instead.
+	// handed the host buffers it writes when the operation completes. The
+	// bindings keep those buffers off the stack, but if one were on it,
+	// moving the stack would leave the host's write in freed stack memory.
+	// So as a second line of defence, the stack is shrunk at its next
+	// synchronous safe point instead.
 	if goos.IsWasip3 == 1 && readgstatus(gp)&^_Gscan == _Gwaiting && gp.waitreason == waitReasonIOWait {
 		return false
 	}

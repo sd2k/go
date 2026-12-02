@@ -15,7 +15,7 @@ WIT=src/internal/wasi/wit
 WITGEN="${WITGEN:-$(mktemp -d)/witgen}"
 
 echo "Building witgen..."
-go build -tags witgen -o "$WITGEN" ./src/internal/wasi/cmd/witgen/
+(cd src && go build -tags witgen -o "$WITGEN" ./internal/wasi/cmd/witgen/)
 
 WITJSON=$(wasm-tools component wit --all-features --json "$WIT")
 

@@ -233,31 +233,6 @@ func (r ResultVoidErrorCode) Err() ErrorCode {
 	return *(*ErrorCode)(unsafe.Pointer(&r.b[4]))
 }
 
-// ResultTupleListIPSocketAddressErrorCode wraps result<tuplelistipsocketaddress, errorcode> (44 bytes).
-// Uses inline storage — no heap allocation on return.
-type ResultTupleListIPSocketAddressErrorCode struct {
-	_ [0]int64
-	b [44]byte
-}
-
-const ResultTupleListIPSocketAddressErrorCodeSize = 44
-
-func (r ResultTupleListIPSocketAddressErrorCode) IsErr() bool { return r.b[0] != 0 }
-
-func (r ResultTupleListIPSocketAddressErrorCode) Err() ErrorCode {
-	if r.b[0] == 0 {
-		panic("ResultTupleListIPSocketAddressErrorCode: result is ok")
-	}
-	return *(*ErrorCode)(unsafe.Pointer(&r.b[4]))
-}
-
-func (r ResultTupleListIPSocketAddressErrorCode) OK() (wasi.ByteBuffer, IPSocketAddress) {
-	if r.b[0] != 0 {
-		panic("ResultTupleListIPSocketAddressErrorCode: result is err")
-	}
-	return wasi.ByteBuffer{Ptr: *(*int32)(unsafe.Pointer(&r.b[4])), Len: *(*int32)(unsafe.Pointer(&r.b[8]))}, *(*IPSocketAddress)(unsafe.Pointer(&r.b[12]))
-}
-
 // ResultU8ErrorCode wraps result<u8, errorcode> (20 bytes).
 // Uses inline storage — no heap allocation on return.
 type ResultU8ErrorCode struct {
@@ -433,6 +408,31 @@ func (r ResultStreamTCPSocketErrorCode) OK() int32 {
 	return int32(*(*uint32)(unsafe.Pointer(&r.b[4])))
 }
 
+// ResultTupleListIPSocketAddressErrorCode wraps result<tuplelistipsocketaddress, errorcode> (44 bytes).
+// Uses inline storage — no heap allocation on return.
+type ResultTupleListIPSocketAddressErrorCode struct {
+	_ [0]int64
+	b [44]byte
+}
+
+const ResultTupleListIPSocketAddressErrorCodeSize = 44
+
+func (r ResultTupleListIPSocketAddressErrorCode) IsErr() bool { return r.b[0] != 0 }
+
+func (r ResultTupleListIPSocketAddressErrorCode) Err() ErrorCode {
+	if r.b[0] == 0 {
+		panic("ResultTupleListIPSocketAddressErrorCode: result is ok")
+	}
+	return *(*ErrorCode)(unsafe.Pointer(&r.b[4]))
+}
+
+func (r ResultTupleListIPSocketAddressErrorCode) OK() (wasi.ByteBuffer, IPSocketAddress) {
+	if r.b[0] != 0 {
+		panic("ResultTupleListIPSocketAddressErrorCode: result is err")
+	}
+	return wasi.ByteBuffer{Ptr: *(*int32)(unsafe.Pointer(&r.b[4])), Len: *(*int32)(unsafe.Pointer(&r.b[8]))}, *(*IPSocketAddress)(unsafe.Pointer(&r.b[12]))
+}
+
 // ResultTCPSocketErrorCode wraps result<tcpsocket, errorcode> (20 bytes).
 // Uses inline storage — no heap allocation on return.
 type ResultTCPSocketErrorCode struct {
@@ -493,8 +493,26 @@ func uDPSocketDrop(handle int32)
 
 func (u UDPSocket) Drop() { uDPSocketDrop(int32(u)) }
 
-//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]tcp-socket.connect
+//go:wasmimport wasi:sockets/types@0.3.0 [method]tcp-socket.bind
 //go:noescape
+func tCPSocketBind(self_ int32, localAddress0 int32, localAddress1 int32, localAddress2 int32, localAddress3 int32, localAddress4 int32, localAddress5 int32, localAddress6 int32, localAddress7 int32, localAddress8 int32, localAddress9 int32, localAddress10 int32, localAddress11 int32, retptr unsafe.Pointer)
+
+func (t TCPSocket) Bind(localAddress IPSocketAddress) ResultVoidErrorCode {
+	var result ResultVoidErrorCode
+	switch localAddress.Disc() {
+	case IPSocketAddressIPV4:
+		iPV4 := localAddress.IPV4()
+		tCPSocketBind(int32(t), 0, int32(iPV4.Port), int32(iPV4.Address.F0), int32(iPV4.Address.F1), int32(iPV4.Address.F2), int32(iPV4.Address.F3), 0, 0, 0, 0, 0, 0, unsafe.Pointer(&result))
+	case IPSocketAddressIPV6:
+		iPV6 := localAddress.IPV6()
+		tCPSocketBind(int32(t), 1, int32(iPV6.Port), int32(iPV6.FlowInfo), int32(iPV6.Address.F0), int32(iPV6.Address.F1), int32(iPV6.Address.F2), int32(iPV6.Address.F3), int32(iPV6.Address.F4), int32(iPV6.Address.F5), int32(iPV6.Address.F6), int32(iPV6.Address.F7), int32(iPV6.ScopeID), unsafe.Pointer(&result))
+	default:
+		panic("IPSocketAddress: invalid discriminant")
+	}
+	return result
+}
+
+//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]tcp-socket.connect
 func tCPSocketConnect(params unsafe.Pointer, retptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]tcp-socket.connect
@@ -523,93 +541,6 @@ func (t TCPSocket) ConnectAsync(remoteAddress IPSocketAddress) (int32, *ResultVo
 	retptr := wasi.AllocResult(ResultVoidErrorCodeSize)
 	status := tCPSocketConnectAsync(unsafe.Pointer(&params), retptr)
 	return status, (*ResultVoidErrorCode)(retptr)
-}
-
-//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.receive
-//go:noescape
-func uDPSocketReceive(self_ int32, retptr unsafe.Pointer) int32
-
-//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.receive
-func uDPSocketReceiveAsync(self_ int32, retptr unsafe.Pointer) int32
-
-func (u UDPSocket) Receive() ResultTupleListIPSocketAddressErrorCode {
-	var result ResultTupleListIPSocketAddressErrorCode
-	status := uDPSocketReceive(int32(u), unsafe.Pointer(&result))
-	wasi.AsyncWait(status)
-	return result
-}
-
-func (u UDPSocket) ReceiveAsync() (int32, *ResultTupleListIPSocketAddressErrorCode) {
-	retptr := wasi.AllocResult(ResultTupleListIPSocketAddressErrorCodeSize)
-	status := uDPSocketReceiveAsync(int32(u), retptr)
-	return status, (*ResultTupleListIPSocketAddressErrorCode)(retptr)
-}
-
-//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.send
-//go:noescape
-func uDPSocketSend(params unsafe.Pointer, retptr unsafe.Pointer) int32
-
-//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.send
-func uDPSocketSendAsync(params unsafe.Pointer, retptr unsafe.Pointer) int32
-
-func (u UDPSocket) Send(data []byte, remoteAddress *IPSocketAddress) ResultVoidErrorCode {
-	var params struct {
-		_ [0]int64
-		b [48]byte
-	}
-	*(*int32)(unsafe.Pointer(&params.b[0])) = int32(u)
-	if len(data) > 0 {
-		*(*int32)(unsafe.Pointer(&params.b[4])) = int32(uintptr(unsafe.Pointer(unsafe.SliceData(data))))
-	}
-	*(*int32)(unsafe.Pointer(&params.b[8])) = int32(len(data))
-	if remoteAddress != nil {
-		params.b[12] = 1
-		*(*IPSocketAddress)(unsafe.Pointer(&params.b[16])) = *remoteAddress
-	}
-	var result ResultVoidErrorCode
-	status := uDPSocketSend(unsafe.Pointer(&params), unsafe.Pointer(&result))
-	wasi.AsyncWait(status)
-	wasi.KeepAlive(data)
-	return result
-}
-
-func (u UDPSocket) SendAsync(data []byte, remoteAddress *IPSocketAddress) (int32, *ResultVoidErrorCode) {
-	var params struct {
-		_ [0]int64
-		b [48]byte
-	}
-	*(*int32)(unsafe.Pointer(&params.b[0])) = int32(u)
-	if len(data) > 0 {
-		*(*int32)(unsafe.Pointer(&params.b[4])) = int32(uintptr(unsafe.Pointer(unsafe.SliceData(data))))
-	}
-	*(*int32)(unsafe.Pointer(&params.b[8])) = int32(len(data))
-	if remoteAddress != nil {
-		params.b[12] = 1
-		*(*IPSocketAddress)(unsafe.Pointer(&params.b[16])) = *remoteAddress
-	}
-	retptr := wasi.AllocResult(ResultVoidErrorCodeSize)
-	status := uDPSocketSendAsync(unsafe.Pointer(&params), retptr)
-	wasi.KeepAlive(data)
-	return status, (*ResultVoidErrorCode)(retptr)
-}
-
-//go:wasmimport wasi:sockets/types@0.3.0 [method]tcp-socket.bind
-//go:noescape
-func tCPSocketBind(self_ int32, localAddress0 int32, localAddress1 int32, localAddress2 int32, localAddress3 int32, localAddress4 int32, localAddress5 int32, localAddress6 int32, localAddress7 int32, localAddress8 int32, localAddress9 int32, localAddress10 int32, localAddress11 int32, retptr unsafe.Pointer)
-
-func (t TCPSocket) Bind(localAddress IPSocketAddress) ResultVoidErrorCode {
-	var result ResultVoidErrorCode
-	switch localAddress.Disc() {
-	case IPSocketAddressIPV4:
-		iPV4 := localAddress.IPV4()
-		tCPSocketBind(int32(t), 0, int32(iPV4.Port), int32(iPV4.Address.F0), int32(iPV4.Address.F1), int32(iPV4.Address.F2), int32(iPV4.Address.F3), 0, 0, 0, 0, 0, 0, unsafe.Pointer(&result))
-	case IPSocketAddressIPV6:
-		iPV6 := localAddress.IPV6()
-		tCPSocketBind(int32(t), 1, int32(iPV6.Port), int32(iPV6.FlowInfo), int32(iPV6.Address.F0), int32(iPV6.Address.F1), int32(iPV6.Address.F2), int32(iPV6.Address.F3), int32(iPV6.Address.F4), int32(iPV6.Address.F5), int32(iPV6.Address.F6), int32(iPV6.Address.F7), int32(iPV6.ScopeID), unsafe.Pointer(&result))
-	default:
-		panic("IPSocketAddress: invalid discriminant")
-	}
-	return result
 }
 
 //go:wasmimport wasi:sockets/types@0.3.0 [method]tcp-socket.get-address-family
@@ -937,6 +868,72 @@ func (u UDPSocket) GetUnicastHopLimit() ResultU8ErrorCode {
 	return result
 }
 
+//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.receive
+func uDPSocketReceive(self_ int32, retptr unsafe.Pointer) int32
+
+//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.receive
+func uDPSocketReceiveAsync(self_ int32, retptr unsafe.Pointer) int32
+
+func (u UDPSocket) Receive() ResultTupleListIPSocketAddressErrorCode {
+	var result ResultTupleListIPSocketAddressErrorCode
+	status := uDPSocketReceive(int32(u), unsafe.Pointer(&result))
+	wasi.AsyncWait(status)
+	return result
+}
+
+func (u UDPSocket) ReceiveAsync() (int32, *ResultTupleListIPSocketAddressErrorCode) {
+	retptr := wasi.AllocResult(ResultTupleListIPSocketAddressErrorCodeSize)
+	status := uDPSocketReceiveAsync(int32(u), retptr)
+	return status, (*ResultTupleListIPSocketAddressErrorCode)(retptr)
+}
+
+//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.send
+func uDPSocketSend(params unsafe.Pointer, retptr unsafe.Pointer) int32
+
+//go:wasmimport wasi:sockets/types@0.3.0 [async-lower][method]udp-socket.send
+func uDPSocketSendAsync(params unsafe.Pointer, retptr unsafe.Pointer) int32
+
+func (u UDPSocket) Send(data []byte, remoteAddress *IPSocketAddress) ResultVoidErrorCode {
+	var params struct {
+		_ [0]int64
+		b [48]byte
+	}
+	*(*int32)(unsafe.Pointer(&params.b[0])) = int32(u)
+	if len(data) > 0 {
+		*(*int32)(unsafe.Pointer(&params.b[4])) = int32(uintptr(unsafe.Pointer(unsafe.SliceData(data))))
+	}
+	*(*int32)(unsafe.Pointer(&params.b[8])) = int32(len(data))
+	if remoteAddress != nil {
+		params.b[12] = 1
+		*(*IPSocketAddress)(unsafe.Pointer(&params.b[16])) = *remoteAddress
+	}
+	var result ResultVoidErrorCode
+	status := uDPSocketSend(unsafe.Pointer(&params), unsafe.Pointer(&result))
+	wasi.AsyncWait(status)
+	wasi.KeepAlive(data)
+	return result
+}
+
+func (u UDPSocket) SendAsync(data []byte, remoteAddress *IPSocketAddress) (int32, *ResultVoidErrorCode) {
+	var params struct {
+		_ [0]int64
+		b [48]byte
+	}
+	*(*int32)(unsafe.Pointer(&params.b[0])) = int32(u)
+	if len(data) > 0 {
+		*(*int32)(unsafe.Pointer(&params.b[4])) = int32(uintptr(unsafe.Pointer(unsafe.SliceData(data))))
+	}
+	*(*int32)(unsafe.Pointer(&params.b[8])) = int32(len(data))
+	if remoteAddress != nil {
+		params.b[12] = 1
+		*(*IPSocketAddress)(unsafe.Pointer(&params.b[16])) = *remoteAddress
+	}
+	retptr := wasi.AllocResult(ResultVoidErrorCodeSize)
+	status := uDPSocketSendAsync(unsafe.Pointer(&params), retptr)
+	wasi.KeepAlive(data)
+	return status, (*ResultVoidErrorCode)(retptr)
+}
+
 //go:wasmimport wasi:sockets/types@0.3.0 [method]udp-socket.set-receive-buffer-size
 //go:noescape
 func uDPSocketSetReceiveBufferSize(self_ int32, value int64, retptr unsafe.Pointer)
@@ -993,11 +990,9 @@ func NewUDPSocket(addressFamily int32) ResultUDPSocketErrorCode {
 func TCPSocketListenStreamNew0() int64
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-read-0][method]tcp-socket.listen
-//go:noescape
 func TCPSocketListenStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-write-0][method]tcp-socket.listen
-//go:noescape
 func TCPSocketListenStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-cancel-read-0][method]tcp-socket.listen
@@ -1018,11 +1013,9 @@ func TCPSocketListenStreamDropWritable0(writable int32)
 func TCPSocketReceiveStreamNew0() int64
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-read-0][method]tcp-socket.receive
-//go:noescape
 func TCPSocketReceiveStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-write-0][method]tcp-socket.receive
-//go:noescape
 func TCPSocketReceiveStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-cancel-read-0][method]tcp-socket.receive
@@ -1041,7 +1034,6 @@ func TCPSocketReceiveStreamDropWritable0(writable int32)
 func TCPSocketReceiveFutureNew1() int64
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][future-read-1][method]tcp-socket.receive
-//go:noescape
 func TCPSocketReceiveFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [future-drop-readable-1][method]tcp-socket.receive
@@ -1056,11 +1048,9 @@ func TCPSocketReceiveFutureDropWritable1(writable int32)
 func TCPSocketSendStreamNew0() int64
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-read-0][method]tcp-socket.send
-//go:noescape
 func TCPSocketSendStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-write-0][method]tcp-socket.send
-//go:noescape
 func TCPSocketSendStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][stream-cancel-read-0][method]tcp-socket.send
@@ -1079,7 +1069,6 @@ func TCPSocketSendStreamDropWritable0(writable int32)
 func TCPSocketSendFutureNew1() int64
 
 //go:wasmimport wasi:sockets/types@0.3.0 [async-lower][future-read-1][method]tcp-socket.send
-//go:noescape
 func TCPSocketSendFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:sockets/types@0.3.0 [future-drop-readable-1][method]tcp-socket.send

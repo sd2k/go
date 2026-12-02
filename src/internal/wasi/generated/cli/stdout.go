@@ -42,11 +42,9 @@ func StdoutWriteViaStream(data wasi.StreamReader[StdoutWriteViaStreamStreamOps0,
 func StdoutWriteViaStreamStreamNew0() int64
 
 //go:wasmimport wasi:cli/stdout@0.3.0 [async-lower][stream-read-0]write-via-stream
-//go:noescape
 func StdoutWriteViaStreamStreamRead0(readable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:cli/stdout@0.3.0 [async-lower][stream-write-0]write-via-stream
-//go:noescape
 func StdoutWriteViaStreamStreamWrite0(writable int32, ptr unsafe.Pointer, len int32) int32
 
 //go:wasmimport wasi:cli/stdout@0.3.0 [async-lower][stream-cancel-read-0]write-via-stream
@@ -65,7 +63,6 @@ func StdoutWriteViaStreamStreamDropWritable0(writable int32)
 func StdoutWriteViaStreamFutureNew1() int64
 
 //go:wasmimport wasi:cli/stdout@0.3.0 [async-lower][future-read-1]write-via-stream
-//go:noescape
 func StdoutWriteViaStreamFutureRead1(readable int32, ptr unsafe.Pointer) int32
 
 //go:wasmimport wasi:cli/stdout@0.3.0 [future-drop-readable-1]write-via-stream
